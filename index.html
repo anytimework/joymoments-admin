@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JoyMoments Admin</title>
+<meta name="robots" content="noindex, nofollow">
+<style>
+  :root { --pink:#E879A6; --purple:#9B7FD4; --ink:#2D2140; --bg:#FFF8FB; --card:#fff; --muted:#8a7f99; --line:#f0e4ee; --danger:#d64545; --ok:#2e9e6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  header { background: linear-gradient(135deg, var(--pink), var(--purple)); color:#fff; padding:16px 24px; display:flex; align-items:center; gap:16px; }
+  header h1 { font-size:20px; margin:0; flex:1; }
+  header button { background:rgba(255,255,255,.2); color:#fff; border:0; }
+  nav { display:flex; gap:4px; padding:12px 24px 0; flex-wrap:wrap; }
+  nav button { background:transparent; border:0; padding:10px 16px; border-radius:12px 12px 0 0; font-weight:600; color:var(--muted); }
+  nav button.active { background:var(--card); color:var(--pink); }
+  main { background:var(--card); margin:0 24px 24px; border-radius:0 18px 18px 18px; padding:24px; min-height:60vh; }
+  button { cursor:pointer; border-radius:10px; border:1px solid var(--line); background:#fff; padding:8px 14px; font:inherit; font-size:14px; }
+  button.primary { background:var(--pink); color:#fff; border:0; }
+  button.danger { background:var(--danger); color:#fff; border:0; }
+  button.ghost { background:transparent; }
+  button:disabled { opacity:.5; cursor:default; }
+  input, select, textarea { font:inherit; padding:9px 12px; border:1px solid var(--line); border-radius:10px; background:#fff; }
+  textarea { width:100%; min-height:120px; }
+  .stats { display:grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap:16px; }
+  .stat { background:var(--bg); border-radius:16px; padding:18px; }
+  .stat b { display:block; font-size:28px; }
+  .stat span { color:var(--muted); font-size:13px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .card { border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:16px; display:flex; gap:16px; }
+  .card img { width:160px; height:160px; object-fit:cover; border-radius:12px; background:var(--bg); }
+  .pill { display:inline-block; padding:2px 10px; border-radius:20px; font-size:12px; background:var(--bg); }
+  .pill.red { background:#fde3e3; color:var(--danger); }
+  .pill.green { background:#dff5ea; color:var(--ok); }
+  .muted { color:var(--muted); }
+  .login { max-width:360px; margin:12vh auto; background:#fff; padding:32px; border-radius:20px; box-shadow:0 10px 40px rgba(155,127,212,.15); }
+  .login h2 { margin-top:0; }
+  .login input { width:100%; margin-bottom:12px; }
+  .login button { width:100%; padding:12px; }
+  #toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:12px 20px; border-radius:12px; display:none; z-index:10; }
+  .plan { border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:16px; }
+  .plan .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(200px,1fr)); gap:12px; }
+  .plan label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
+  .plan input[type=checkbox] { width:auto; }
+  .note { background:#fff7e0; border-radius:12px; padding:12px 16px; font-size:14px; margin-bottom:16px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+
+<script type="module">
+// =====================================================================
+// CONFIG — fill these in (Supabase → Project Settings → API).
+// The anon key is safe to put here; the database only lets admins
+// (profiles.is_admin = true) see or change moderation data.
+// NEVER put the service_role key in this file.
+// =====================================================================
+const SUPABASE_URL = 'https://qfwwhtxqtkrbrmjdrtoz.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_xdUriosMtdQw7FGmXkkxzA_J2Y0xEQB';
+
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+const $app = document.getElementById('app');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const fmt = (d) => d ? new Date(d).toLocaleString('en-SG', { dateStyle:'medium', timeStyle:'short' }) : '—';
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 2600); }
+async function run(promise, okMsg) { const { error } = await promise; if (error) { toast('Error: ' + error.message); throw error; } if (okMsg) toast(okMsg); }
+async function signedUrl(bucket, path) { const { data } = await sb.storage.from(bucket).createSignedUrl(path, 600); return data?.signedUrl ?? ''; }
+
+let me = null;
+let tab = 'dashboard';
+
+// ---------------------------------------------------------------- auth
+async function boot() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return renderLogin();
+  const { data } = await sb.from('profiles').select('*').eq('id', session.user.id).single();
+  if (!data?.is_admin) {
+    await sb.auth.signOut();
+    return renderLogin('This account is not an admin.');
+  }
+  me = data;
+  renderShell();
+}
+
+function renderLogin(err = '') {
+  $app.innerHTML = `
+    <div class="login">
+      <h2>💖 JoyMoments Admin</h2>
+      <p class="muted">Sign in with an admin account.</p>
+      <input id="email" type="email" placeholder="Email" autocomplete="username">
+      <input id="pw" type="text" placeholder="Password" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="primary" id="go">Sign in</button>
+      <p style="color:var(--danger)">${esc(err)}</p>
+    </div>`;
+  const go = async () => {
+    const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: pw.value });
+    if (error) return renderLogin(error.message);
+    boot();
+  };
+  document.getElementById('go').onclick = go;
+  document.getElementById('pw').onkeydown = (e) => e.key === 'Enter' && go();
+}
+
+const TABS = [['dashboard','Dashboard'],['reports','Reports'],['posts','Posts'],['users','Users'],['plans','Plans & pricing'],['settings','App settings']];
+
+function renderShell() {
+  $app.innerHTML = `
+    <header><h1>💖 JoyMoments Admin</h1><span>${esc(me.username)}</span><button id="out">Sign out</button></header>
+    <nav>${TABS.map(([k,l]) => `<button data-tab="${k}" class="${k===tab?'active':''}">${l}</button>`).join('')}</nav>
+    <main id="view"><p class="muted">Loading…</p></main>`;
+  document.getElementById('out').onclick = async () => { await sb.auth.signOut(); renderLogin(); };
+  document.querySelectorAll('nav button').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderShell(); });
+  ({ dashboard, reports, posts, users, plans, settings })[tab]();
+}
+const view = () => document.getElementById('view');
+
+// ---------------------------------------------------------------- dashboard
+async function dashboard() {
+  const { data, error } = await sb.rpc('admin_stats');
+  if (error) return view().innerHTML = `<p>${esc(error.message)}</p>`;
+  const items = [['users','Total users'],['new_users_7d','New users (7 days)'],['premium_users','Premium users'],['photos','Photos in vaults'],['posts','Social posts'],['open_reports','Open reports'],['ai_requests_today','AI requests today']];
+  view().innerHTML = `<div class="stats">${items.map(([k,l]) => `<div class="stat"><b>${data[k] ?? 0}</b><span>${l}</span></div>`).join('')}</div>`;
+}
+
+// ---------------------------------------------------------------- reports
+async function reports() {
+  const status = window._reportStatus ?? 'open';
+  const { data, error } = await sb.from('reports')
+    .select(`*, reporter:profiles!reports_reporter_id_fkey(username),
+             reported:profiles!reports_reported_user_id_fkey(id, username, is_suspended),
+             post:social_posts(id, media_path, caption, author_id, is_hidden, author:profiles!social_posts_author_id_fkey(username, is_suspended)),
+             comment:comments(id, body, author_id, is_hidden, author:profiles!comments_author_id_fkey(username))`)
+    .eq('status', status).order('created_at', { ascending: true }).limit(100);
+  if (error) return view().innerHTML = `<p>${esc(error.message)}</p>`;
+  const urls = await Promise.all(data.map(r => r.post ? signedUrl('public-media', r.post.media_path) : ''));
+  view().innerHTML = `
+    <div class="row" style="margin-bottom:16px">
+      <select id="rs">${['open','reviewed','actioned'].map(s => `<option ${s===status?'selected':''}>${s}</option>`).join('')}</select>
+      <span class="muted">${data.length} report(s)</span>
+    </div>
+    ${data.length === 0 ? '<p class="muted">Nothing to review 🎉</p>' : ''}
+    ${data.map((r, i) => {
+      const target = r.post ? `Post by @${esc(r.post.author?.username)}` : r.comment ? `Comment by @${esc(r.comment.author?.username)}` : `User @${esc(r.reported?.username)}`;
+      const offender = r.post?.author_id ?? r.comment?.author_id ?? r.reported?.id;
+      return `<div class="card">
+        ${r.post ? `<img src="${urls[i]}" alt="">` : ''}
+        <div style="flex:1">
+          <div class="row"><b>${target}</b><span class="pill red">${esc(r.reason)}</span>
+            ${r.post?.is_hidden || r.comment?.is_hidden ? '<span class="pill">hidden</span>' : ''}</div>
+          <p>${esc(r.post?.caption ?? r.comment?.body ?? '')}</p>
+          <p class="muted">Reported by @${esc(r.reporter?.username)} · ${fmt(r.created_at)} ${r.details ? '· “' + esc(r.details) + '”' : ''}</p>
+          <div class="row">
+            ${r.post ? `<button data-a="hidePost" data-id="${r.post.id}" data-r="${r.id}">${r.post.is_hidden ? 'Unhide post' : 'Hide post'}</button>
+                        <button class="danger" data-a="delPost" data-id="${r.post.id}" data-r="${r.id}" data-path="${esc(r.post.media_path)}">Delete post</button>` : ''}
+            ${r.comment ? `<button data-a="hideComment" data-id="${r.comment.id}" data-r="${r.id}">${r.comment.is_hidden ? 'Unhide comment' : 'Hide comment'}</button>` : ''}
+            ${offender ? `<button data-a="suspend" data-id="${offender}" data-r="${r.id}">Suspend user</button>` : ''}
+            ${r.status === 'open' ? `<button class="ghost" data-a="dismiss" data-r="${r.id}">Dismiss</button>` : ''}
+          </div>
+        </div></div>`;
+    }).join('')}`;
+  document.getElementById('rs').onchange = (e) => { window._reportStatus = e.target.value; reports(); };
+  view().querySelectorAll('button[data-a]').forEach(b => b.onclick = async () => {
+    const { a, id, r } = b.dataset;
+    b.disabled = true;
+    const close = (st) => sb.from('reports').update({ status: st, reviewed_by: me.id, reviewed_at: new Date().toISOString() }).eq('id', r);
+    try {
+      if (a === 'hidePost') {
+        const { data: p } = await sb.from('social_posts').select('is_hidden').eq('id', id).single();
+        await run(sb.from('social_posts').update({ is_hidden: !p.is_hidden }).eq('id', id));
+        await run(close('actioned'), 'Done');
+      } else if (a === 'delPost') {
+        if (!confirm('Delete this post permanently?')) { b.disabled = false; return; }
+        await run(close('actioned'));
+        await run(sb.from('social_posts').delete().eq('id', id), 'Post deleted');
+      } else if (a === 'hideComment') {
+        const { data: c } = await sb.from('comments').select('is_hidden').eq('id', id).single();
+        await run(sb.from('comments').update({ is_hidden: !c.is_hidden }).eq('id', id));
+        await run(close('actioned'), 'Done');
+      } else if (a === 'suspend') {
+        const reason = prompt('Reason for suspension (shown to staff only):', 'Community guidelines violation');
+        if (reason === null) { b.disabled = false; return; }
+        await run(sb.from('profiles').update({ is_suspended: true, suspended_reason: reason }).eq('id', id));
+        await run(close('actioned'), 'User suspended');
+      } else if (a === 'dismiss') {
+        await run(close('reviewed'), 'Dismissed');
+      }
+    } catch { /* toast already shown */ }
+    reports();
+  });
+}
+
+// ---------------------------------------------------------------- posts
+async function posts() {
+  const { data, error } = await sb.from('social_posts')
+    .select('*, author:profiles!social_posts_author_id_fkey(username)')
+    .order('created_at', { ascending: false }).limit(60);
+  if (error) return view().innerHTML = `<p>${esc(error.message)}</p>`;
+  const urls = await Promise.all(data.map(p => signedUrl('public-media', p.media_path)));
+  view().innerHTML = `<p class="muted">Latest 60 posts.</p>` + data.map((p, i) => `
+    <div class="card"><img src="${urls[i]}" alt="">
+      <div style="flex:1">
+        <div class="row"><b>@${esc(p.author?.username)}</b><span class="pill">${esc(p.visibility)}</span>${p.is_hidden ? '<span class="pill red">hidden</span>' : ''}</div>
+        <p>${esc(p.caption ?? '')}</p><p class="muted">${fmt(p.created_at)}</p>
+        <div class="row"><button data-id="${p.id}" data-h="${p.is_hidden}">${p.is_hidden ? 'Unhide' : 'Hide'}</button></div>
+      </div></div>`).join('');
+  view().querySelectorAll('button[data-id]').forEach(b => b.onclick = async () => {
+    await run(sb.from('social_posts').update({ is_hidden: b.dataset.h !== 'true' }).eq('id', b.dataset.id), 'Updated');
+    posts();
+  });
+}
+
+// ---------------------------------------------------------------- users
+async function users() {
+  const q = window._userQ ?? '';
+  const [{ data, error }, { data: planRows }] = await Promise.all([
+    sb.rpc('admin_list_users', { search: q, lim: 100, off: 0 }),
+    sb.from('plans').select('id, name').order('sort_order'),
+  ]);
+  if (error) return view().innerHTML = `<p>${esc(error.message)}</p>`;
+  view().innerHTML = `
+    <div class="row" style="margin-bottom:16px"><input id="uq" placeholder="Search username or email" value="${esc(q)}"><button id="us">Search</button></div>
+    <table><thead><tr><th>User</th><th>Email</th><th>Plan</th><th>Photos / posts</th><th>Joined</th><th>Last login</th><th>Status</th><th></th></tr></thead><tbody>
+    ${data.map(u => `<tr>
+      <td><b>@${esc(u.username)}</b><br><span class="muted">${esc(u.display_name ?? '')}</span>${u.is_admin ? ' <span class="pill green">admin</span>' : ''}</td>
+      <td>${esc(u.email)}</td>
+      <td><select data-plan="${u.id}">${planRows.map(p => `<option value="${p.id}" ${p.id===u.plan_id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></td>
+      <td>${u.photo_count} / ${u.post_count}</td>
+      <td>${fmt(u.created_at)}</td><td>${fmt(u.last_sign_in_at)}</td>
+      <td>${u.is_suspended ? '<span class="pill red">suspended</span>' : '<span class="pill green">active</span>'}</td>
+      <td>${u.id === me.id ? '' : `<button data-sus="${u.id}" data-v="${u.is_suspended}">${u.is_suspended ? 'Unsuspend' : 'Suspend'}</button>`}</td>
+    </tr>`).join('')}</tbody></table>`;
+  const search = () => { window._userQ = document.getElementById('uq').value.trim(); users(); };
+  document.getElementById('us').onclick = search;
+  document.getElementById('uq').onkeydown = (e) => e.key === 'Enter' && search();
+  view().querySelectorAll('select[data-plan]').forEach(s => s.onchange = () =>
+    run(sb.from('profiles').update({ plan_id: s.value, plan_expires_at: null }).eq('id', s.dataset.plan), 'Plan updated'));
+  view().querySelectorAll('button[data-sus]').forEach(b => b.onclick = async () => {
+    const suspend = b.dataset.v !== 'true';
+    await run(sb.from('profiles').update({ is_suspended: suspend, suspended_reason: suspend ? 'Suspended by admin' : null }).eq('id', b.dataset.sus), suspend ? 'Suspended' : 'Unsuspended');
+    users();
+  });
+}
+
+// ---------------------------------------------------------------- plans
+const FEATURE_KEYS = ['time_capsule','shared_albums','memory_film','premium_templates','hd_export'];
+async function plans() {
+  const { data, error } = await sb.from('plans').select('*').order('sort_order');
+  if (error) return view().innerHTML = `<p>${esc(error.message)}</p>`;
+  view().innerHTML = `
+    <div class="note">Changes apply in the app immediately — no new app release needed. Prices are shown to users now; charging for them is switched on with App Store / Google Play billing (Version 3). Store prices must also be set in App Store Connect and Google Play Console.</div>
+    ${data.map(p => `<div class="plan" data-id="${p.id}">
+      <div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(p.name)} <span class="muted">(${p.id})</span></h3>
+        <label class="row" style="flex-direction:row;color:inherit"><input type="checkbox" data-f="is_active" ${p.is_active?'checked':''}> Active</label></div>
+      <div class="grid" style="margin-top:12px">
+        <label>Name<input data-f="name" value="${esc(p.name)}"></label>
+        <label>Description<input data-f="description" value="${esc(p.description ?? '')}"></label>
+        <label>Monthly price<input data-f="price_monthly" type="number" step="0.01" min="0" value="${p.price_monthly}"></label>
+        <label>Yearly price<input data-f="price_yearly" type="number" step="0.01" min="0" value="${p.price_yearly}"></label>
+        <label>Currency<input data-f="currency" value="${esc(p.currency)}"></label>
+        <label>AI requests per day<input data-f="ai_daily_limit" type="number" min="0" value="${p.ai_daily_limit}"></label>
+        <label>Max photos (blank = unlimited)<input data-f="max_photos" type="number" min="0" value="${p.max_photos ?? ''}"></label>
+        <label>Max video length (seconds)<input data-f="max_video_seconds" type="number" min="0" value="${p.max_video_seconds}"></label>
+        <label>App Store product ID<input data-f="store_product_id_ios" value="${esc(p.store_product_id_ios ?? '')}"></label>
+        <label>Google Play product ID<input data-f="store_product_id_android" value="${esc(p.store_product_id_android ?? '')}"></label>
+      </div>
+      <p class="muted" style="margin-bottom:4px">Features</p>
+      <div class="row">${FEATURE_KEYS.map(k => `<label class="row" style="flex-direction:row;color:inherit"><input type="checkbox" data-feat="${k}" ${p.features?.[k]?'checked':''}> ${k.replace(/_/g,' ')}</label>`).join('')}</div>
+      <div class="row" style="margin-top:12px"><button class="primary" data-save="${p.id}">Save ${esc(p.name)}</button></div>
+    </div>`).join('')}`;
+  view().querySelectorAll('button[data-save]').forEach(b => b.onclick = async () => {
+    const box = b.closest('.plan');
+    const row = {};
+    box.querySelectorAll('[data-f]').forEach(i => {
+      const f = i.dataset.f;
+      if (i.type === 'checkbox') row[f] = i.checked;
+      else if (i.type === 'number') row[f] = i.value === '' ? null : Number(i.value);
+      else row[f] = i.value.trim() || null;
+    });
+    if (row.name == null) return toast('Name is required');
+    row.currency = row.currency ?? 'SGD';
+    row.features = {};
+    box.querySelectorAll('[data-feat]').forEach(i => row.features[i.dataset.feat] = i.checked);
+    await run(sb.from('plans').update(row).eq('id', box.dataset.id), 'Plan saved');
+  });
+}
+
+// ---------------------------------------------------------------- settings
+async function settings() {
+  const { data, error } = await sb.from('app_settings').select('*');
+  if (error) return view().innerHTML = `<p>${esc(error.message)}</p>`;
+  const s = Object.fromEntries(data.map(r => [r.key, r.value]));
+  view().innerHTML = `
+    <div class="plan">
+      <label class="row" style="flex-direction:row"><input type="checkbox" id="ai" ${s.ai_enabled !== false ? 'checked' : ''}> AI Magic Studio enabled (switch off to pause all AI costs instantly)</label>
+    </div>
+    <div class="plan">
+      <p><b>Daily inspirations</b> <span class="muted">— one per line, rotated daily on the Home screen</span></p>
+      <textarea id="insp">${esc((s.daily_inspirations ?? []).join('\n'))}</textarea>
+    </div>
+    <button class="primary" id="save">Save settings</button>`;
+  document.getElementById('save').onclick = async () => {
+    const insp = document.getElementById('insp').value.split('\n').map(x => x.trim()).filter(Boolean);
+    await run(sb.from('app_settings').upsert([
+      { key: 'ai_enabled', value: document.getElementById('ai').checked },
+      { key: 'daily_inspirations', value: insp },
+    ]), 'Settings saved');
+  };
+}
+
+boot();
+</script>
+</body>
+</html>

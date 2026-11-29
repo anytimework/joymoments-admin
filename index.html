@@ -95,7 +95,7 @@ function renderLogin(err = '') {
       <h2>💖 JoyMoments Admin</h2>
       <p class="muted">Sign in with an admin account.</p>
       <input id="email" type="email" placeholder="Email" autocomplete="username">
-      <input id="pw" type="text" placeholder="Password" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <input id="pw" type="password" placeholder="Password" autocomplete="current-password">
       <button class="primary" id="go">Sign in</button>
       <p style="color:var(--danger)">${esc(err)}</p>
     </div>`;
@@ -105,7 +105,7 @@ function renderLogin(err = '') {
     boot();
   };
   document.getElementById('go').onclick = go;
-  document.getElementById('pw').onkeydown = (e) => e.key === 'Enter' && go();
+  document.getElementById('pw').onkeydown = (e) => { if (e.key === 'Enter') go(); };
 }
 
 const TABS = [['dashboard','Dashboard'],['reports','Reports'],['posts','Posts'],['users','Users'],['plans','Plans & pricing'],['settings','App settings']];

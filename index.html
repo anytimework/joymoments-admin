@@ -238,7 +238,7 @@ async function users() {
     </tr>`).join('')}</tbody></table>`;
   const search = () => { window._userQ = document.getElementById('uq').value.trim(); users(); };
   document.getElementById('us').onclick = search;
-  document.getElementById('uq').onkeydown = (e) => e.key === 'Enter' && search();
+  document.getElementById('uq').onkeydown = (e) => { if (e.key === 'Enter') search(); };
   view().querySelectorAll('select[data-plan]').forEach(s => s.onchange = () =>
     run(sb.from('profiles').update({ plan_id: s.value, plan_expires_at: null }).eq('id', s.dataset.plan), 'Plan updated'));
   view().querySelectorAll('button[data-sus]').forEach(b => b.onclick = async () => {
